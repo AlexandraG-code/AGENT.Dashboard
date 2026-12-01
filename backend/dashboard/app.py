@@ -1,7 +1,7 @@
 """API команды: живая лента вызовов, статистика, агенты, модели, контекст, запуск задач.
 
 Запуск: ./run-dashboard.sh → http://localhost:8770. В браузере по этому адресу лежит
-Swagger (`/docs`), интерфейс живёт отдельно на http://localhost:3001.
+Swagger (`/docs`), интерфейс живёт отдельно на http://localhost:3002.
 Отдельной базы нет: читаем тот же jsonl, что пишет MCP-сервер.
 Ответы описаны схемами (`schemas.py`) — из них генерируются типы фронта.
 """
@@ -29,7 +29,7 @@ from dashboard.schemas import (  # noqa: E402
 )
 from fleet import (agents, avatars, chart, charter, chat, context, hints, layout,  # noqa: E402
                    log, migrate, paths, prompts, providers, repo_rules, roles,
-                   running, secrets, stats, team, transcript, usage)
+                   running, secrets, stats, subagents, team, transcript, usage)
 from fleet.config import (ASSIGNMENTS, MODELS, PROJECTS, PROVIDERS,  # noqa: E402
                           SCOPES, TOOLS)
 from fleet.config import provider as get_provider  # noqa: E402
@@ -41,12 +41,12 @@ app = FastAPI(
     # и страница остаётся пустой. Версия здесь пиньтся явно.
     redoc_url=None,
     description=(
-        "API команды агентов. Интерфейс — отдельное приложение на http://localhost:3001, "
+        "API команды агентов. Интерфейс — отдельное приложение на http://localhost:3002, "
         "здесь живёт только API и его описание."
     ),
 )
 
-# Фронт на Next.js во время разработки живёт на 3001, API — на 8770.
+# Фронт на Next.js во время разработки живёт на 3002, API — на 8770.
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
@@ -124,10 +124,13 @@ class RoleIn(BaseModel):
     """Настройки агента из формы. prompt=None означает «промпт не трогать».
 
     `lead` — главный, тот кто раздаёт задачи; `external` — работает вне нашего
-    клиента (свой процесс, своя подписка), поэтому его модель в реестре не нужна."""
+    клиента (свой процесс, своя подписка), поэтому его модель в реестре не нужна;
+    `subagent` — внешний, которого запускает сам Claude Code: ему пишется файл
+    в `.claude/agents/` клона."""
 
     project: str
     name: str
+    title: str = ""
     model: str = ""
     description: str = ""
     fallback: str | None = None
@@ -137,6 +140,7 @@ class RoleIn(BaseModel):
     prompt: str | None = None
     lead: bool = False
     external: bool = False
+    subagent: bool = False
     deputy: bool = False
     icon: str = ""
     tools: list[str] = []
@@ -294,6 +298,7 @@ def team_setup(project: str = "") -> dict:
     comp = team.of(project) if project in PROJECTS else team.Composition(project="")
     return {
         "tools": [{"key": key, "title": title} for key, title in TOOLS.items()],
+        "subagent_models": list(subagents.MODELS),
         "assignments": [
             {"key": key, "title": title, "role": comp.role_for.get(key, "")}
             for key, title in ASSIGNMENTS.items()
@@ -510,10 +515,12 @@ def role_save(body: RoleIn) -> dict:
     """Создать агента или изменить его настройки (и промпт, если он прислан)."""
     try:
         role = team.set_role(
-            body.project, body.name, model=body.model, description=body.description,
+            body.project, body.name, title=body.title, model=body.model,
+            description=body.description,
             fallback=body.fallback, thinking=body.thinking,
             max_tokens=body.max_tokens, temperature=body.temperature,
-            lead=body.lead, external=body.external, deputy=body.deputy, icon=body.icon,
+            lead=body.lead, external=body.external, subagent=body.subagent,
+            deputy=body.deputy, icon=body.icon,
             tools=body.tools, team=body.team,
         )
     except ValueError as exc:

@@ -3,13 +3,13 @@
 
 import { Button, Input } from 'antd'
 import clsx from 'clsx'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { RoleOut } from '@/shared/api'
+import { roleTitle } from '@/shared/lib/roleTitle'
 import { Panel } from '@/shared/ui'
+import { MentionSuggestions, useMentions } from '@/features/mention-agent'
 
-import { applyMention, matchRoles, mentionQuery } from '../lib/mentions'
 import { useTeamChat } from '../model/useTeamChat'
 import styles from './TeamChat.module.scss'
 
@@ -29,22 +29,23 @@ interface ITeamChatProps {
 export function TeamChat({ project, roles }: ITeamChatProps) {
 	const { t } = useTranslation()
 	const chat = useTeamChat(project)
-	const [caret, setCaret] = useState(0)
-
-	const query = mentionQuery(chat.draft, caret)
-	const suggestions =
-		query === null
-			? []
-			: matchRoles(
-					roles.map((role) => role.name),
-					query
-				)
 
 	const pickIcon = (author: string): string => {
 		if (author === 'human') return '🧑'
 		const icon = roles.find((role) => role.name === author)?.icon
 		return icon || '🤖'
 	}
+
+	// В ленте и подсказках — имя для людей; в тексте сообщения остаётся ключ,
+	// потому что по «@ключ» бэкенд понимает, кого позвали.
+	const pickName = (author: string): string => {
+		const role = roles.find((item) => item.name === author)
+		return role ? roleTitle(role) : author
+	}
+
+	const mentions = useMentions(
+		roles.map((role) => ({ name: role.name, icon: pickIcon(role.name), label: pickName(role.name) }))
+	)
 
 	return (
 		<Panel title={t('chat.title')} subtitle={t('chat.subtitle')}>
@@ -62,7 +63,7 @@ export function TeamChat({ project, roles }: ITeamChatProps) {
 					>
 						<header className={styles.head}>
 							<span className={styles.icon}>{pickIcon(message.author)}</span>
-							<b>{message.author}</b>
+							<b>{pickName(message.author)}</b>
 							{message.model !== '' && <span className={styles.model}>{message.model}</span>}
 							<time className={styles.time}>
 								{new Date(message.ts * 1000).toLocaleTimeString('ru-RU')}
@@ -78,32 +79,18 @@ export function TeamChat({ project, roles }: ITeamChatProps) {
 			</p>
 
 			<div className={styles.compose}>
-				{suggestions.length > 0 && (
-					<div className={styles.mentions}>
-						{suggestions.map((name) => (
-							<button
-								type="button"
-								key={name}
-								className={styles.mention}
-								onClick={() => {
-									const next = applyMention(chat.draft, caret, name)
-									chat.setDraft(next.text)
-									setCaret(next.caret)
-								}}
-							>
-								<span className={styles.icon}>{pickIcon(name)}</span>
-								{name}
-							</button>
-						))}
-					</div>
-				)}
+				<MentionSuggestions
+					agents={mentions.suggestions}
+					onPick={(name) => chat.setDraft(mentions.pick(name))}
+				/>
 				<Input.TextArea
+					className={styles.input}
 					rows={2}
 					value={chat.draft}
 					placeholder={t('chat.placeholder')}
 					onChange={(e) => {
 						chat.setDraft(e.target.value)
-						setCaret(e.target.selectionStart ?? 0)
+						mentions.change(e.target.value, e.target.selectionStart ?? 0)
 					}}
 					onPressEnter={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
 						// Enter отправляет, Shift+Enter переносит строку — как в мессенджерах.
@@ -113,7 +100,7 @@ export function TeamChat({ project, roles }: ITeamChatProps) {
 						}
 					}}
 				/>
-				<Button type="primary" loading={chat.sending} onClick={() => void chat.send()}>
+				<Button className={styles.send} type="primary" loading={chat.sending} onClick={() => void chat.send()}>
 					{t('chat.send')}
 				</Button>
 			</div>

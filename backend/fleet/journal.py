@@ -12,7 +12,7 @@
 
 import time
 
-from . import agents, context, prompts, roles
+from . import agents, context, prompts, roles, subagents, team
 
 ARCHITECTURE = "ARCHITECTURE.md"
 HISTORY = "HISTORY.md"
@@ -103,7 +103,10 @@ def brief(project: str) -> str:
     длинные и нужны не всегда, их читают отдельно и по надобности.
     """
     ensure(project)
-    parts = [read(project, name).strip() for name in (CONTEXT, TASKS, BUGS)]
+    # Устройство команды идёт первым: без него главный не знает, кого из
+    # субагентов звать, а файлы доски без этого читаются иначе.
+    parts = [subagents.briefing(project, team.of(project).roles)]
+    parts += [read(project, name).strip() for name in (CONTEXT, TASKS, BUGS)]
     return "\n\n---\n\n".join(part for part in parts if part)
 
 
@@ -219,7 +222,8 @@ def append_entry(project: str, facts: str, name: str = HISTORY) -> dict:
     today = time.strftime("%Y-%m-%d")
     task = prompts.render("journal_entry", project=project, document=name,
                           today=today, facts=facts)
-    answer = agents.ask(roles.need(project, "writer").name, task, project, retrieve=False)
+    answer = agents.ask(roles.need(project, "writer").name, task, project,
+                        retrieve=False, tools=False)
     path = context.write(project, name, answer.text, append=True)
     return {"note": answer.text, "model": answer.model, "cost": answer.cost, "file": str(path)}
 
@@ -228,6 +232,7 @@ def refresh_context(project: str) -> dict:
     """Пересобирает CONTEXT.md — короткую выжимку для начала следующей сессии."""
     task = prompts.render("journal_context", project=project,
                           history=read(project, HISTORY), tasks=read(project, TASKS))
-    answer = agents.ask(roles.need(project, "writer").name, task, project, retrieve=False)
+    answer = agents.ask(roles.need(project, "writer").name, task, project,
+                        retrieve=False, tools=False)
     path = context.write(project, CONTEXT, answer.text)
     return {"note": answer.text, "model": answer.model, "cost": answer.cost, "file": str(path)}

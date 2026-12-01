@@ -1,0 +1,21 @@
+// Написано агентом senior (glm-5.3) по ТЗ главного архитектора; перенесено 1:1 из widgets/model-registry.
+@use '@/shared/styles/mixins' as *;
+
+.result {
+	@include mono;
+	margin: 0;
+	padding: 0.5rem 0.7rem;
+	border-radius: var(--radius-sm);
+	font-size: 0.8rem;
+	overflow-wrap: break-word;
+}
+
+.ok {
+	background: color-mix(in oklab, var(--ok) 14%, transparent);
+	color: var(--ok);
+}
+
+.fail {
+	background: color-mix(in oklab, var(--danger) 14%, transparent);
+	color: var(--danger);
+}
